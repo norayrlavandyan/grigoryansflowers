@@ -1,0 +1,8 @@
+{% extends "admin/base.html" %}
+{% block title %}{{ title }} | Grigoryans Flowers{% endblock %}
+{% block branding %}<div id="site-name"><a href="{% url 'admin:index' %}">Grigoryans Flowers <span style="opacity:.65;font-size:13px"> / Management</span></a></div>{% endblock %}
+{% block extrastyle %}{{ block.super }}<style>
+:root,html[data-theme="light"]{--primary:#813c50;--secondary:#59283a;--accent:#f5deca;--header-color:#fff;--link-fg:#813c50;--button-bg:#813c50;--default-button-bg:#59283a}
+#header{padding:16px 32px}div.breadcrumbs{background:#653244}.module h2,.module caption,.inline-group h2{background:#813c50}.submit-row input{border-radius:6px}
+</style>{% endblock %}
+{% block nav-global %}<a href="/" style="color:inherit">View storefront ↗</a>{% endblock %}
