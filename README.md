@@ -2,7 +2,7 @@
 
 Grigoryans Flowers is a single-vendor, multilingual online flower shop. The application combines a React storefront with a Django backend and a customized Django Admin panel. It also serves as a practical DevOps portfolio project for learning reproducible builds, automated testing, infrastructure management, and continuous delivery.
 
-> **Project status:** application source, local build instructions, automated tests, and example Nginx/systemd deployment configuration are available. Docker, automated CI/CD, Kubernetes, infrastructure as code, and monitoring are planned next steps, not completed integrations.
+> **Project status:** the application source, automated tests, multi-stage Docker image, and local Docker Compose stack (Django/Gunicorn, PostgreSQL, and Nginx) are available. The Compose stack has been run locally in WSL. The Ubuntu deployment examples remain available for manual deployments. Automated CI/CD, a container registry workflow, infrastructure as code, Kubernetes, and monitoring are planned; the development Compose stack is not a production deployment.
 
 ## Features
 
@@ -20,10 +20,11 @@ Grigoryans Flowers is a single-vendor, multilingual online flower shop. The appl
 | --- | --- |
 | Frontend | React 19, Vite 6, CSS |
 | Backend | Python, Django 5.2, Gunicorn (WSGI) |
-| Database | SQLite for local development; PostgreSQL supported for production |
+| Database | SQLite for native development; PostgreSQL 17 in Docker Compose |
 | Static files | Django staticfiles, WhiteNoise, Nginx |
 | Authentication | Django sessions and CSRF protection, same-origin JSON API |
 | Testing | Django TestCase, Playwright, Chromium |
+| Containerization | Docker, multi-stage Dockerfile, Docker Compose, named volumes, internal DNS |
 | Deployment examples | Nginx reverse proxy, systemd service, environment configuration |
 | Version control | Git and GitHub |
 
@@ -41,7 +42,27 @@ flowchart TD
     Systemd[systemd] -. manages .-> Gunicorn
 ```
 
-The development server uses port `8000`; the Vite development server uses port `5173`. The production example binds Gunicorn to loopback (`127.0.0.1:8000`) and expects a trusted local reverse proxy. The diagram describes that example architecture, not a verified deployment of every planned DevOps component.
+The diagram above describes the example native Ubuntu deployment. The native Django development server uses port `8000`; Vite uses port `5173`. The native production example binds Gunicorn to loopback (`127.0.0.1:8000`) behind a trusted local reverse proxy.
+
+### Containerized development architecture
+
+The multi-stage Dockerfile builds the React frontend using Node.js 22. The Python 3.12 runtime stage installs backend dependencies, copies the compiled frontend, collects static assets, and starts Gunicorn as a non-root application user (UID 10001). Node.js and frontend build dependencies are not part of the final runtime stage.
+
+Docker Compose connects three services on its project network:
+
+```mermaid
+flowchart TD
+    Browser[Local browser] -->|127.0.0.1:8095| Nginx[Nginx:80]
+    subgraph Compose[Docker Compose project network]
+        Nginx -->|HTTP app:8000| App[Gunicorn / Django + compiled React]
+        App -->|PostgreSQL db:5432| Postgres[(PostgreSQL 17)]
+    end
+    App --> Media[(media_data volume)]
+    Nginx -->|read-only media access| Media
+    Postgres --> Data[(postgres_data volume)]
+```
+
+Only Nginx publishes a host port, and it binds to loopback. Django serves the storefront and API; WhiteNoise handles collected static files and Nginx serves uploaded media from a read-only volume mount. The application reaches PostgreSQL using the Compose service name `db`, rather than a fixed container IP address. This configuration is intended for local development; it does not provide production HTTPS, hardened admin access, or physical high availability.
 
 ## Repository Structure
 
@@ -63,17 +84,127 @@ grigoryansflowers/
 ├── deploy/
 │   ├── environment.example
 │   ├── grigoryansflowers.service.example
-│   └── nginx.example.conf
+│   ├── nginx.example.conf
+│   └── nginx.docker.conf       # Local Docker reverse proxy
 ├── tests/
 │   ├── browser_smoke.py
 │   └── requirements.txt       # Browser-test dependencies
+├── Dockerfile                # Frontend build and Django runtime stages
+├── compose.yaml              # app, db, nginx, persistent volumes
+├── .dockerignore             # Excludes local data, secrets, and build artifacts
+├── .env.example              # Local Compose environment template
 ├── .gitignore
 └── README.md
 ```
 
-Generated or machine-specific directories (`frontend/dist/`, `frontend/node_modules/`, `backend/.venv/`, `backend/staticfiles/`) and local data (`backend/db.sqlite3`, `backend/media/`) are intentionally excluded from Git. Build artifacts are generated from source rather than committed. Private environment files must not be committed.
+Generated or machine-specific directories (`frontend/dist/`, `frontend/node_modules/`, `backend/.venv/`, `backend/staticfiles/`) and local data (`backend/db.sqlite3`, `backend/media/`) are intentionally excluded from Git. Build artifacts are generated from source rather than committed. Private environment files must not be committed. The tracked `.env.example` contains only example configuration; the actual `.env` file and local data are excluded from Git and the Docker build context.
 
-## Local Development
+## Running with Docker Compose
+
+This is the local, containerized development path. Docker Engine and the Docker Compose plugin are required; host installations of Node.js and Python are not required for the containerized build.
+
+### 1. Configure the environment
+
+From the repository root, for a fresh installation only:
+
+```bash
+cp .env.example .env
+chmod 600 .env
+```
+
+If `.env` already exists, keep it and edit it rather than overwriting it. Set a strong, unique local database password in `.env`. Generate one privately with `openssl rand -hex 24`, then edit the file with `nano .env`.
+
+```dotenv
+POSTGRES_DB=flowers
+POSTGRES_USER=flowers
+POSTGRES_PASSWORD=REPLACE_WITH_YOUR_GENERATED_PASSWORD
+```
+
+Replace the placeholder; do not commit or share the actual password. The Compose stack passes these database settings to both PostgreSQL and Django. The application receives `POSTGRES_HOST=db` and `POSTGRES_PORT=5432`. Avoid conflicting PostgreSQL variables exported in the current shell because they can override Compose's `.env` values.
+
+Validate without printing the resolved configuration:
+
+```bash
+git check-ignore -v .env
+docker compose config --quiet
+```
+
+The current Compose file enables `DJANGO_DEBUG=1` and uses local-only HTTP access; it is not suitable for public traffic. The initial PostgreSQL role is intended for this local setup; use separate least-privilege application and migration roles as appropriate for production. PostgreSQL initializes the user, password, and database when the data directory is empty. Editing `.env` alone does not change the password of an existing database role.
+
+### 2. Build and start the stack
+
+```bash
+docker compose build app
+docker compose up -d db
+docker compose ps
+```
+
+Wait for the database to become healthy, then apply migrations and start the application and reverse proxy:
+
+```bash
+docker compose run --rm app python manage.py migrate
+docker compose up -d
+docker compose ps
+curl -I http://127.0.0.1:8095/
+```
+
+The local storefront is available at http://localhost:8095/. The admin panel is at http://localhost:8095/admin/ and the catalog API at http://localhost:8095/api/catalog/. The database and Gunicorn ports are internal to the Compose network.
+
+For a disposable local catalog, optionally run:
+
+```bash
+docker compose exec app python manage.py seed_demo
+docker compose exec app python manage.py createsuperuser
+```
+
+Do not seed a real production database with demonstration products.
+
+### 3. Verify and troubleshoot
+
+```bash
+docker compose exec app id
+docker compose exec app python manage.py check
+docker compose exec app python manage.py test
+docker compose exec app python manage.py shell -c "from django.db import connection; connection.ensure_connection(); print(connection.vendor)"
+docker compose exec db psql -U flowers -d flowers -c '\dt'
+docker compose exec nginx nginx -t
+```
+
+The application user should be non-root, and the database vendor should print `postgresql`. Use the configured local database name and user if you changed the example values. The Django tests use a separate test database; never run them using production configuration.
+
+Useful operational commands:
+
+```bash
+docker compose ps
+docker compose logs --tail=50 app
+docker compose logs --tail=50 db
+docker compose logs --tail=50 nginx
+docker compose logs -f
+docker volume ls
+docker network ls
+```
+
+Press Ctrl+C to stop following logs; the containers continue running. If an image download is interrupted, retry the affected service, for example `docker compose pull nginx`, then `docker compose up -d nginx`. Check status and logs before changing configuration.
+
+### 4. Apply source changes and stop the stack
+
+To rebuild after source changes, for a local development database:
+
+```bash
+docker compose build app
+docker compose run --rm app python manage.py migrate
+docker compose up -d
+```
+
+Stop and remove the project's containers and default network:
+
+```bash
+docker compose down
+```
+
+The named volumes `postgres_data` and `media_data` retain database records and uploaded media across normal container recreation and `docker compose down`. Do not use `docker compose down -v` unless you deliberately intend to delete those local volumes and their data. Volume persistence is not a backup; production requires tested backups and recovery procedures.
+
+## Native Local Development
 
 ### Prerequisites
 
@@ -157,7 +288,7 @@ Visit http://127.0.0.1:5173/. Vite proxies the configured API, media, admin, and
 
 ## Configuration
 
-The application reads its configuration from environment variables. See `deploy/environment.example` for example values. The application does not automatically load that example file.
+The application reads its configuration from environment variables. See `deploy/environment.example` for example values. The application does not automatically load that example file. Docker Compose separately reads its local `.env` file and passes the configured PostgreSQL variables to the appropriate services.
 
 | Variable | Purpose |
 | --- | --- |
@@ -263,9 +394,9 @@ python tests/browser_smoke.py
 
 The script checks the catalog, Armenian/English/Russian translations, cart, guest checkout, unpaid order confirmation, mobile layout, and browser errors. Screenshots are written to `/tmp/gf_desktop.png`, `/tmp/gf_order.png`, and `/tmp/gf_mobile.png` for local troubleshooting. A successful run prints `PASS`. If a custom Chromium installation is needed, the optional `CHROMIUM_EXECUTABLE` environment variable can supply its path. Stop the temporary Django server with `Ctrl+C` when finished.
 
-## Deployment on Ubuntu Server
+## Manual Deployment on Ubuntu Server
 
-The `deploy/` directory contains **examples**, not a fully automated installer or verified production configuration. Adapt them to the actual server paths, service account, hostnames, TLS arrangement, and permissions. Do not overwrite a working server configuration blindly.
+The native deployment examples in `deploy/` are not a fully automated installer or a verified production configuration. The separate `deploy/nginx.docker.conf` is for local Docker Compose only. Adapt them to the actual server paths, service account, hostnames, TLS arrangement, and permissions. Do not overwrite a working server configuration blindly.
 
 Before accepting real traffic:
 
@@ -308,17 +439,19 @@ Open a pull request targeting `main` and verify changes before merging. Conventi
 
 ## DevOps Roadmap
 
-The application is the starting point for a hands-on deployment and operations project. The following phases are planned, with each introduced through separate, reviewable changes:
+The application is the starting point for a hands-on deployment and operations project. Development is organized into separate, reviewable changes. Status here distinguishes implemented local functionality from future production automation.
 
-| Phase | Planned work |
-| --- | --- |
-| Containerization | Dockerfiles, reproducible frontend and backend images, Docker Compose, PostgreSQL, persistent storage |
-| Continuous integration | GitHub Actions for checks, tests, builds, security scanning, and versioned images in GHCR |
-| Continuous delivery | Jenkins for controlled deployments, verification, and rollback |
-| Infrastructure as code | Terraform for supported infrastructure resources; Ansible for host configuration |
-| Orchestration | Lightweight K3s Kubernetes, Helm, separated staging and production environments |
-| Observability | Prometheus metrics, Grafana dashboards, Alertmanager, and service health checks |
-| GitOps | Evaluate Argo CD as the deployment controller without competing independently with Jenkins for the same resources |
-| Reliability and security | Secret management, backup and restore tests, least privilege, rollback, and operational documentation |
+| Phase | Status | Scope |
+| --- | --- | --- |
+| Source control and application setup | Implemented | Git/GitHub, task-based branches, application source, manual tests, build documentation |
+| Containerization | Implemented locally | Multi-stage application image, non-root runtime, Docker Compose, PostgreSQL, Nginx, internal service DNS, persistent volumes, database readiness check |
+| Continuous integration | Planned — next | GitHub Actions for checks, tests, frontend build, image build, and security scanning |
+| Container registry | Planned | GHCR publication with commit-based or versioned image identifiers |
+| Continuous delivery | Planned | Jenkins for controlled deployments, verification, and rollback |
+| Infrastructure as code | Planned | Terraform for supported infrastructure resources; Ansible for host configuration |
+| Orchestration | Planned | Lightweight K3s Kubernetes, Helm, separated staging and production environments |
+| Observability | Planned | Prometheus metrics, Grafana dashboards, Alertmanager, and application health checks |
+| GitOps | Future evaluation | Argo CD as a deployment controller without competing independently with Jenkins for the same resources |
+| Reliability and security | Ongoing | Production secrets, least privilege, HTTPS, image pinning, backup and restore tests, rollback, and operational documentation |
 
 A single-node home server is suitable for learning and small deployments; it does not provide physical high availability. The architecture and resource limits will be adjusted to the available hardware. Application delivery, security, and reliability take priority over adding tools merely to increase the technology count.
