@@ -1,0 +1,13 @@
+# Copy to a private file owned by the service user; do not commit secrets.
+DJANGO_DEBUG=0
+DJANGO_SECRET_KEY=REPLACE_WITH_RANDOM_SECRET
+DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,flowers.example.com
+DJANGO_CSRF_TRUSTED_ORIGINS=https://flowers.example.com
+# Enable only when upstream proxy is trusted and sets X-Forwarded-Proto itself.
+TRUST_LOCAL_PROXY=1
+POSTGRES_DB=flowers
+POSTGRES_USER=flowers
+POSTGRES_PASSWORD=REPLACE
+POSTGRES_HOST=127.0.0.1
+POSTGRES_PORT=5432
+# PAYMENT_LINK_HOSTS=approved-provider.example

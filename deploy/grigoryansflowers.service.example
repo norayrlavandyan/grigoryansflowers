@@ -1,0 +1,19 @@
+# Example only. Adjust paths, user, env file, permissions.
+[Unit]
+Description=Grigoryans Flowers Django
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=norayr
+Group=norayr
+WorkingDirectory=/opt/grigoryansflowers/backend
+EnvironmentFile=/etc/grigoryansflowers.env
+ExecStart=/opt/grigoryansflowers/backend/.venv/bin/gunicorn --workers 2 --bind 127.0.0.1:8000 config.wsgi:application
+Restart=on-failure
+RestartSec=5
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
