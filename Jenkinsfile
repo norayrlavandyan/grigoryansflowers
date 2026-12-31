@@ -111,7 +111,7 @@ pipeline {
                         usernameVariable: 'SSH_USER'
                     ),
                     file(
-                        credentialsId: 'flowers-staging-known-hosts-file',
+                        credentialsId: 'flowers-staging-host-key',
                         variable: 'KNOWN_HOSTS'
                     )
                 ]) {
@@ -126,11 +126,12 @@ pipeline {
                             -o IdentitiesOnly=yes \
                             -o BatchMode=yes \
                             -o StrictHostKeyChecking=yes \
+                            -o HostKeyAlias=flowers-staging-server \
                             -o UserKnownHostsFile="$KNOWN_HOSTS" \
                             -o ConnectTimeout=10 \
                             -o ServerAliveInterval=15 \
                             -o ServerAliveCountMax=3 \
-                            "$SSH_USER@192.168.1.5" \
+                            "$SSH_USER@$FLOWERS_STAGING_HOST" \
                             "$RELEASE_IMAGE"
                     '''
                 }
