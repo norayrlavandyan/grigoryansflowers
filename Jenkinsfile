@@ -79,5 +79,27 @@ pipeline {
                '''
             }
         }
+        stage('Resolve Image') {
+            steps {
+                script {
+                    env.RELEASE_IMAGE = sh(
+                        script: 'sh jenkins/scripts/resolve-image.sh "$RELEASE_SHA"',
+                        returnStdout: true
+                    ).trim()
+                }
+
+                echo "Verified image: ${env.RELEASE_IMAGE}"
+
+                writeFile(
+                    file: 'release-image.txt',
+                    text: "${env.RELEASE_IMAGE}\n"
+                )
+
+                archiveArtifacts(
+                    artifacts: 'release-image.txt',
+                    fingerprint: true
+                )
+            }
+        }
     }
 }
