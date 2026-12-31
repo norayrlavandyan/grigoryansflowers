@@ -455,3 +455,30 @@ The application is the starting point for a hands-on deployment and operations p
 | Reliability and security | Ongoing | Production secrets, least privilege, HTTPS, image pinning, backup and restore tests, rollback, and operational documentation |
 
 A single-node home server is suitable for learning and small deployments; it does not provide physical high availability. The architecture and resource limits will be adjusted to the available hardware. Application delivery, security, and reliability take priority over adding tools merely to increase the technology count.
+
+## Continuous Integration
+
+The project uses GitHub Actions to validate changes before merging them into the main branch.
+
+The CI pipeline includes:
+
+- Django backend tests with SQLite.
+- PostgreSQL integration tests.
+- React frontend build validation.
+- Python and npm dependency caching.
+- Docker image build and container tests.
+- Trivy vulnerability scanning.
+- A security gate for critical vulnerabilities.
+- Concurrency control for workflow runs.
+
+The runtime image uses Python 3.12 and Debian 13 (Trixie).
+
+### Security improvements
+
+| Metric | Before | After |
+| --- | ---: | ---: |
+| Total reported HIGH and CRITICAL findings | 119 | 54 |
+| Critical findings | 7 | 0 |
+| Pillow findings | 29 | 0 |
+
+High-severity findings remain under review. The current security gate blocks critical findings.
