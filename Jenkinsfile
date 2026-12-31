@@ -1,0 +1,83 @@
+pipeline {
+    agent {
+        label 'deployment'
+    }
+
+    options {
+        disableConcurrentBuilds()
+        skipDefaultCheckout(true)
+        timeout(time: 12, unit: 'MINUTES')
+    }
+
+    environment {
+        GITHUB_API = 'https://api.github.com/repos/norayrlavandyan/grigoryansflowers'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+
+                script {
+                    env.RELEASE_SHA = sh(
+                        script: 'git rev-parse HEAD',
+                        returnStdout: true
+                    ).trim()
+                }
+
+                echo "Release commit: ${env.RELEASE_SHA}"
+            }
+        }
+
+        stage('Verify CI') {
+            steps {
+                sh '''
+                    set -eu
+
+                    for attempt in $(seq 1 20); do
+                        response=$(curl -fsS --max-time 30 \
+                            --get "$GITHUB_API/actions/workflows/ci.yml/runs" \
+                            --data-urlencode "branch=main" \
+                            --data-urlencode "event=push" \
+                            --data-urlencode "head_sha=$RELEASE_SHA" \
+                            --data-urlencode "per_page=1")
+
+                        status=$(printf '%s' "$response" | \
+                            jq -r '.workflow_runs[0].status // "not_found"')
+
+                        conclusion=$(printf '%s' "$response" | \
+                            jq -r '.workflow_runs[0].conclusion // "pending"')
+
+                        echo "CI status: $status, conclusion: $conclusion"
+
+                        if [ "$status" = "completed" ]; then
+                            if [ "$conclusion" != "success" ]; then
+                                echo "CI failed. Deployment stopped."
+                                exit 1
+                            fi
+
+                            run_id=$(printf '%s' "$response" | \
+                                jq -er '.workflow_runs[0].id')
+
+                            jobs=$(curl -fsS --max-time 30 \
+                                "$GITHUB_API/actions/runs/$run_id/jobs?filter=latest")
+
+                            printf '%s' "$jobs" | jq -e \
+                                'any(.jobs[]; .name == "Publish Docker image to GHCR" and .conclusion == "success")' \
+                                > /dev/null
+
+                            echo "CI and image publishing succeeded."
+                            exit 0
+                        fi
+
+                        sleep 20
+                    done
+
+                    echo "Timed out waiting for CI."
+                    exit 1
+
+               '''
+            }
+        }
+    }
+}
