@@ -109,6 +109,16 @@ jobs:
             --severity HIGH,CRITICAL \
             --exit-code 0
 
+      - name: Enforce security gate
+        run: |
+          docker run --rm \
+            -v "$RUNNER_TEMP/image.tar:/scan/image.tar:ro" \
+            ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --input /scan/image.tar \
+            --scanners vuln \
+            --severity CRITICAL \
+            --exit-code 1
+
   postgres:
     name: PostgreSQL integration tests
     runs-on: ubuntu-24.04
