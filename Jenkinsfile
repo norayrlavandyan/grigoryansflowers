@@ -9,6 +9,10 @@ pipeline {
         timeout(time: 12, unit: 'MINUTES')
     }
 
+    triggers {
+        pollSCM('H/2 * * * *')
+    }
+
     environment {
         GITHUB_API = 'https://api.github.com/repos/norayrlavandyan/grigoryansflowers'
     }
