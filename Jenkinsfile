@@ -101,5 +101,40 @@ pipeline {
                 )
             }
         }
+
+        stage('Deploy to Staging') {
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(
+                        credentialsId: 'flowers-staging-ssh',
+                        keyFileVariable: 'SSH_KEY',
+                        usernameVariable: 'SSH_USER'
+                    ),
+                    file(
+                        credentialsId: 'flowers-staging-known-hosts-file',
+                        variable: 'KNOWN_HOSTS'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+
+                        echo "Deploying: $RELEASE_IMAGE"
+
+                        ssh -T \
+                            -i "$SSH_KEY" \
+                            -o IdentitiesOnly=yes \
+                            -o BatchMode=yes \
+                            -o StrictHostKeyChecking=yes \
+                            -o UserKnownHostsFile="$KNOWN_HOSTS" \
+                            -o ConnectTimeout=10 \
+                            -o ServerAliveInterval=15 \
+                            -o ServerAliveCountMax=3 \
+                            "$SSH_USER@192.168.1.5" \
+                            "$RELEASE_IMAGE"
+                    '''
+                }
+            }
+        }
     }
 }
