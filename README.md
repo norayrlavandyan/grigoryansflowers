@@ -482,3 +482,26 @@ The runtime image uses Python 3.12 and Debian 13 (Trixie).
 | Pillow findings | 29 | 0 |
 
 High-severity findings remain under review. The current security gate blocks critical findings.
+
+## Local Staging Deployment
+
+The Jenkins controller and agent run on a local Linux server.
+
+The CD pipeline automatically checks the main branch
+for new commits every two minutes using SCM polling.
+
+Deployment workflow:
+
+1. Verify successful GitHub Actions CI.
+2. Resolve the published Docker image digest.
+3. Authenticate to the staging server using SSH.
+4. Pull the verified Docker image.
+5. Apply database migrations.
+6. Start the application with Docker Compose.
+7. Verify the HTTP health check.
+
+The Jenkins agent uses host.docker.internal to reach
+the local server without depending on its LAN IP address.
+
+SSH credentials are managed by Jenkins, and deployment
+permissions are restricted to an approved deployment script.
