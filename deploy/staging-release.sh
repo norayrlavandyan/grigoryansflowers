@@ -30,6 +30,9 @@ echo "Pulling release image..."
 echo "Checking database..."
 "${compose[@]}" up -d --wait --pull never db
 
+echo "Creating pre-deployment database backup..."
+/usr/local/sbin/flowers-backup
+
 echo "Stopping staging application..."
 "${compose[@]}" stop nginx app
 
