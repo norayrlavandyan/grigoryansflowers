@@ -1,0 +1,14 @@
+[Unit]
+Description=Grigoryansflowers staging database backup
+Requires=docker.service
+After=docker.service
+StartLimitIntervalSec=30min
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/flock -w 600 /opt/grigoryansflowers-staging/.deploy.lock /usr/local/sbin/flowers-backup
+TimeoutStartSec=30min
+Restart=on-failure
+RestartSec=2min
