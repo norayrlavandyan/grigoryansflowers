@@ -39,3 +39,9 @@ mv -- "$tmp" "$tmp.dump"
 
 echo "Backup created successfully."
 ls -lh "$tmp.dump"
+
+echo "Applying backup retention policy..."
+
+if ! /usr/local/sbin/flowers-backup-retention --apply; then
+    echo "Warning: backup retention failed." >&2
+fi
